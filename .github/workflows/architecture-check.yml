@@ -1,0 +1,232 @@
+# Living Architecture - PR Architecture Check
+# Posts an advisory comment on PRs when changed files may require architecture.md updates.
+#
+# Setup:
+# 1. Copy this file to .github/workflows/architecture-check.yml in your project
+# 2. (Optional) Create .github/architecture-map.yml to customize file-to-section mappings
+# 3. The workflow uses the default GITHUB_TOKEN, no extra secrets needed
+#
+# Custom mapping (.github/architecture-map.yml):
+# sections:
+#   "Stack & Dependencies":
+#     - "package.json"
+#     - "requirements.txt"
+#   "Module Map":
+#     - "src/new-directory/**"
+#
+# Without a custom map, the built-in defaults below are used.
+
+name: Architecture Check
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Get changed files
+        id: changed
+        run: |
+          FILES=$(gh pr diff ${{ github.event.pull_request.number }} --name-only)
+          echo "files<<EOF" >> $GITHUB_OUTPUT
+          echo "$FILES" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check architecture impact
+        id: impact
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            // Built-in default mappings (file patterns -> architecture.md sections)
+            const defaultMap = {
+              "Stack & Dependencies": [
+                "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
+                "requirements.txt", "Pipfile", "pyproject.toml", "poetry.lock",
+                "Cargo.toml", "Cargo.lock", "go.mod", "go.sum",
+                "Gemfile", "Gemfile.lock", "composer.json", "composer.lock",
+                "*.csproj", "*.fsproj"
+              ],
+              "Module Map": [
+                "src/**/index.*", "src/**/mod.*",
+                "apps/*/package.json", "packages/*/package.json"
+              ],
+              "Data Flow": [
+                "**/middleware.*", "**/middleware/**",
+                "**/interceptor*", "**/pipe*", "**/guard*",
+                "**/queue*", "**/worker*", "**/consumer*", "**/producer*"
+              ],
+              "Route / API Structure": [
+                "**/routes.*", "**/routes/**", "**/router.*",
+                "src/app/**/page.*", "src/app/**/route.*", "src/app/**/layout.*",
+                "src/pages/**", "**/controllers/**",
+                "**/urls.py", "**/views.py",
+                "**/api/**"
+              ],
+              "Data Model": [
+                "**/schema.*", "**/schema/**",
+                "**/models.*", "**/models/**", "**/model.*",
+                "**/entities/**", "**/entity.*",
+                "**/migrations/**", "**/migrate/**",
+                "**/drizzle/**", "**/prisma/**",
+                "*.sql"
+              ],
+              "Configuration & Environment": [
+                ".env*", "*.env",
+                "wrangler.*", "vercel.json", "fly.toml", "railway.*",
+                "docker-compose*", "Dockerfile*",
+                "**/config.*", "**/config/**",
+                "tsconfig*.json", "vite.config.*", "next.config.*",
+                "astro.config.*", "nuxt.config.*", "svelte.config.*"
+              ],
+              "Security": [
+                "**/auth/**", "**/auth.*",
+                "**/security/**", "**/csrf*", "**/cors*",
+                "**/middleware.*",
+                "_headers", "_redirects",
+                "**/guards/**", "**/permissions*"
+              ],
+              "Background Jobs": [
+                "**/jobs/**", "**/workers/**", "**/queues/**",
+                "**/processors/**", "**/cron*",
+                "**/inngest/**", "**/bullmq*", "**/bull.*",
+                "**/tasks/**"
+              ],
+              "i18n": [
+                "**/i18n/**", "**/locales/**", "**/locale/**",
+                "**/messages/**", "**/translations/**",
+                "**/*.po", "**/*.pot"
+              ],
+              "Infrastructure Topology": [
+                "docker-compose*", "Dockerfile*",
+                "*.tf", "*.tfvars",
+                "k8s/**", "kubernetes/**",
+                ".github/workflows/**",
+                "fly.toml", "railway.*", "vercel.json",
+                "coolify*", "kamal*"
+              ]
+            };
+
+            // Try to load custom mapping
+            let sectionMap = defaultMap;
+            const customMapPath = '.github/architecture-map.yml';
+            if (fs.existsSync(customMapPath)) {
+              // Simple YAML parser for our flat structure
+              const content = fs.readFileSync(customMapPath, 'utf8');
+              const yaml = require('js-yaml');
+              try {
+                const custom = yaml.load(content);
+                if (custom && custom.sections) {
+                  // Merge: custom overrides defaults per section
+                  sectionMap = { ...defaultMap, ...custom.sections };
+                }
+              } catch (e) {
+                core.warning(`Failed to parse ${customMapPath}: ${e.message}. Using defaults.`);
+              }
+            }
+
+            const changedFiles = `${{ steps.changed.outputs.files }}`.trim().split('\n').filter(Boolean);
+
+            if (changedFiles.length === 0) {
+              core.setOutput('has_impact', 'false');
+              return;
+            }
+
+            // Skip if architecture.md itself was changed (user is already updating it)
+            if (changedFiles.includes('architecture.md')) {
+              core.setOutput('has_impact', 'false');
+              return;
+            }
+
+            // Match files against patterns
+            function matchPattern(file, pattern) {
+              // Convert glob pattern to regex
+              const regex = pattern
+                .replace(/\./g, '\\.')
+                .replace(/\*\*/g, '{{GLOBSTAR}}')
+                .replace(/\*/g, '[^/]*')
+                .replace(/\{\{GLOBSTAR\}\}/g, '.*');
+              return new RegExp(`^${regex}$`).test(file);
+            }
+
+            const impacted = {};
+            for (const file of changedFiles) {
+              for (const [section, patterns] of Object.entries(sectionMap)) {
+                for (const pattern of patterns) {
+                  if (matchPattern(file, pattern)) {
+                    if (!impacted[section]) impacted[section] = [];
+                    if (!impacted[section].includes(file)) {
+                      impacted[section].push(file);
+                    }
+                  }
+                }
+              }
+            }
+
+            const sections = Object.keys(impacted);
+            if (sections.length === 0) {
+              core.setOutput('has_impact', 'false');
+              return;
+            }
+
+            // Build comment
+            let body = '## 📋 Architecture Check\n\n';
+            body += 'This PR changes files that may require updates to `architecture.md`.\n\n';
+            body += '| Section | Changed Files |\n';
+            body += '|---------|---------------|\n';
+
+            for (const section of sections) {
+              const files = impacted[section];
+              const fileList = files.length <= 3
+                ? files.map(f => `\`${f}\``).join(', ')
+                : files.slice(0, 3).map(f => `\`${f}\``).join(', ') + ` +${files.length - 3} more`;
+              body += `| **${section}** | ${fileList} |\n`;
+            }
+
+            body += '\n> This is an advisory check. Review the sections above and update `architecture.md` if the changes affect documented architecture.\n';
+            body += '\n---\n*[Living Architecture](https://github.com/ceaksan/living-architecture)*';
+
+            core.setOutput('has_impact', 'true');
+            core.setOutput('comment_body', body);
+
+      - name: Find existing comment
+        if: steps.impact.outputs.has_impact == 'true'
+        id: find_comment
+        uses: peter-evans/find-comment@v3
+        with:
+          issue-number: ${{ github.event.pull_request.number }}
+          comment-author: github-actions[bot]
+          body-includes: Architecture Check
+
+      - name: Post or update comment
+        if: steps.impact.outputs.has_impact == 'true'
+        uses: peter-evans/create-or-update-comment@v4
+        with:
+          comment-id: ${{ steps.find_comment.outputs.comment-id }}
+          issue-number: ${{ github.event.pull_request.number }}
+          body: ${{ steps.impact.outputs.comment_body }}
+          edit-mode: replace
+
+      - name: Remove stale comment
+        if: steps.impact.outputs.has_impact == 'false' && steps.find_comment.outputs.comment-id != ''
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.issues.deleteComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              comment_id: ${{ steps.find_comment.outputs.comment-id }}
+            });
