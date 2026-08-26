@@ -13,6 +13,45 @@ AI tools start every session with zero context about your project's structure. T
 
 `architecture.md` fills the gap: a single document describing what your project is, how it works, and why it was built that way. Updated as the code evolves.
 
+## Prior Art
+
+Living Architecture is not the first architecture documentation template, and it is not a replacement for the established ones.
+
+[**arc42**](https://arc42.org) (Starke & Hruschka) is the closest relative: a 12-section, technology-neutral template for describing a system's architecture. It is written for people, stakeholders, architects, new team members, and stays deliberately abstract about implementation detail.
+
+[**C4 model**](https://c4model.com) (Simon Brown) is a diagramming notation with four zoom levels, from system context down to code. It answers "draw me the shape of this system", not "what is in this repository right now".
+
+[**4+1 view model**](https://en.wikipedia.org/wiki/4%2B1_architectural_view_model) (Kruchten, 1995) is the ancestor of both: architecture described through several concurrent views rather than one document.
+
+The difference here is the assumed reader. This file is written to be loaded into an AI coding tool's context at the start of every session, which pushes it toward current implementation state rather than durable abstraction, and toward a single file that is cheap to read end to end.
+
+| | arc42 | C4 | Living Architecture |
+|---|---|---|---|
+| Primary reader | people | people | AI coding tool |
+| Form | 12-section template | 4-level diagram notation | 10 sections + 12 optional modules |
+| Content bias | durable abstraction | structural shape | current implementation state |
+| Scales by | author judgement | zoom level | L1/L2/L3 rule tied to file count |
+| Typical output | wiki or multi-file doc | diagram set | one file |
+
+Nine of arc42's twelve sections have a direct counterpart here. One is delegated rather than duplicated, and two are deliberately out of scope:
+
+| arc42 section | Living Architecture |
+|---|---|
+| 1. Introduction and Goals | out of scope, belongs in README.md |
+| 2. Constraints, 4. Solution Strategy | 8. Constraints & Trade-offs |
+| 3. Context and Scope, 6. Runtime View | 3. Data Flow |
+| 5. Building Block View | 2. Module Map |
+| 7. Deployment View | 6. Configuration & Environment, Infrastructure Topology |
+| 8. Crosscutting Concepts | 7. Security, i18n, Caching Strategy |
+| 9. Architecture Decisions | referenced as ADRs, not duplicated |
+| 10. Quality Requirements | not covered |
+| 11. Risks and Technical Debt | 9. Known Tech Debt |
+| 12. Glossary | Glossary (optional module) |
+
+What this template prescribes that arc42 does not: pinned dependency versions, column-level data model, churn-based code hotspots, a depth rule tied to source file count, and optional modules with explicit trigger conditions. Those all follow from writing for a machine reader on a token budget.
+
+If you already maintain arc42, do not maintain both by hand. Generate a condensed `architecture.md` from it and keep arc42 as the source of truth.
+
 ## Quick Start
 
 1. Copy the template to your project:
@@ -65,6 +104,7 @@ Include only what applies to your project. Delete the rest.
 | Design System | Defined visual language, tokens |
 | Infrastructure Topology | Multi-service deployments |
 | Dependency Graph | Complex internal dependencies |
+| Glossary | Domain terms collide with generic terms, or modules reuse names |
 
 ## Depth Levels
 

@@ -3,7 +3,7 @@
 [One-line: what this project is and does.]
 
 <!--
-Living Architecture Template v1.0
+Living Architecture Template v1.1
 Source: https://github.com/ceaksan/living-architecture
 Depth: Set per section (L1/L2/L3)
 Last verified: YYYY-MM-DD
@@ -246,3 +246,16 @@ L1: Key dependency arrows (A depends on B)
 L2: + import graph visualization, circular dependency check results
 L3: + dependency inversion analysis, coupling metrics, refactoring candidates
 -->
+
+### Glossary
+
+<!--
+Include when: domain terms collide with generic programming terms, or 2+ modules use similar names
+L1: Term table (term, meaning in this project)
+L2: + where the term lives in code (module, table, type), terms it is confused with
+L3: + renamed/deprecated terms and their replacements, naming differences between layers (DB vs API vs UI), term ownership
+-->
+
+| Term | Means here | Not to be confused with |
+|------|-----------|-------------------------|
+| | | |
